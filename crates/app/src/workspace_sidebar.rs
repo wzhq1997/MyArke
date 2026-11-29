@@ -1363,6 +1363,32 @@ pub(super) fn tooltip_text(
     move |_, cx| cx.new(|_| Tooltip(text.clone().into())).into()
 }
 
+/// The width probe and text behind a tab title's clipped-only tooltip.
+struct TabTitleTip {
+    title: SharedString,
+    size: Pixels,
+    visible: Rc<std::cell::Cell<Option<Pixels>>>,
+}
+
+impl TabTitleTip {
+    /// Builds a card only when the measured title is wider than the room it has; an empty view
+    /// paints nothing, since gpui's tooltip builder cannot return `None`.
+    fn builder(&self) -> impl Fn(&mut Window, &mut App) -> gpui::AnyView + 'static {
+        let tip = self.title.clone();
+        let size = self.size;
+        let visible = Rc::clone(&self.visible);
+        move |window, cx| {
+            let full = tab_text_width(tip.as_ref(), size, window);
+            let clipped = visible.get().is_some_and(|width| full > width + px(1.));
+            if clipped {
+                cx.new(|_| Tooltip(tip.clone())).into()
+            } else {
+                cx.new(|_| gpui::EmptyView).into()
+            }
+        }
+    }
+}
+
 impl Workspace {
     /// Drops a dragged pin: reorders or moves it between tiles and list depending on the slot.
     fn place_pin(&mut self, path: &Path, slot: crate::settings::PinSlot, cx: &mut Context<Self>) {
@@ -4671,19 +4697,21 @@ impl Workspace {
         items
     }
 
-    /// Tab title with a tooltip only when the text is actually clipped. A canvas probe records the
-    /// width the title can use; the tooltip builder measures the whole string in the same font and
-    /// shows an empty view when it fits, so short titles produce no tooltip at all.
-    fn tab_title_with_tip(id: usize, title: SharedString, size: Pixels) -> Stateful<Div> {
+    /// Tab title with a canvas probe recording the width it can use. The caller decides which
+    /// element hosts the tooltip built from that probe.
+    fn tab_title_probe(
+        id: usize,
+        title: SharedString,
+        size: Pixels,
+    ) -> (Stateful<Div>, TabTitleTip) {
         let visible: Rc<std::cell::Cell<Option<Pixels>>> = Rc::new(std::cell::Cell::new(None));
         let probe = Rc::clone(&visible);
-        let tip = title.clone();
-        div()
+        let element = div()
             .id(("tab-title", id))
             .debug_selector(move || format!("tab-title-{id}"))
             .min_w_0()
             .truncate()
-            .child(title)
+            .child(title.clone())
             .child(
                 canvas(
                     move |bounds, _, _| probe.set(Some(bounds.size.width)),
@@ -4693,18 +4721,21 @@ impl Workspace {
                 .top_0()
                 .left_0()
                 .size_full(),
-            )
-            .tooltip(move |window, cx| {
-                let full = tab_text_width(tip.as_ref(), size, window);
-                let clipped = visible.get().is_some_and(|width| full > width + px(1.));
-                if clipped {
-                    cx.new(|_| Tooltip(tip.clone())).into()
-                } else {
-                    // gpui's tooltip builder can't return `None`; an empty view has zero size and
-                    // paints no card.
-                    cx.new(|_| gpui::EmptyView).into()
-                }
-            })
+            );
+        (
+            element,
+            TabTitleTip {
+                title,
+                size,
+                visible,
+            },
+        )
+    }
+
+    /// Sidebar and split tabs put their tooltip on the title itself.
+    fn tab_title_with_tip(id: usize, title: SharedString, size: Pixels) -> Stateful<Div> {
+        let (element, tip) = Self::tab_title_probe(id, title, size);
+        element.tooltip(tip.builder())
     }
 
     /// Dual-pane tab: one row split in half, the active half tinted; clicking a half focuses that pane.
@@ -4989,6 +5020,7 @@ impl Workspace {
                 cx.new(|_| dragged.clone())
             },
         );
+        let mut horizontal_tip = None;
         let row = if split {
             row.children(Self::tab_halves(
                 ix,
@@ -5013,14 +5045,19 @@ impl Workspace {
                     .into_any_element(),
                 None => kind_icon(FileKind::Folder, theme::icon()),
             };
+            let (title_element, tip) = Self::tab_title_probe(ix, title, title_size);
+            if horizontal {
+                // The merged strip's close button and scroll controls sit over the row, so the row
+                // itself hosts the tooltip; the title keeps the width probe and its selector.
+                horizontal_tip = Some(tip);
+            }
             row.gap(if horizontal {
                 theme::s_6()
             } else {
                 theme::s_8()
             })
             .child(icon)
-            // The title carries its own clipped-only tooltip and the tab-title selector.
-            .child(Self::tab_title_with_tip(ix, title, title_size).flex_1())
+            .child(title_element.flex_1())
         };
         let row = if tab.pinned {
             // Pinned: a pin instead of the close button, always shown; clicking it unpins.
@@ -5051,6 +5088,11 @@ impl Workspace {
                     })
                     .child(close_button),
             )
+        };
+        let row = if let Some(tip) = horizontal_tip {
+            row.tooltip(tip.builder())
+        } else {
+            row
         };
         let last_pinned = tab.pinned && self.tabs.get(ix + 1).is_none_or(|t| !t.pinned);
         let shell = self.tab_drag_shell(ix, row, cx);
