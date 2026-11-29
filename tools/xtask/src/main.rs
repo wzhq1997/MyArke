@@ -501,8 +501,12 @@ fn setup_name(version: &str, arch: Arch) -> String {
     format!("arke-{version}{}-setup.exe", arch.suffix)
 }
 
-/// Inno Setup's compiler: `ISCC`, or where its installer puts it.
+/// Inno Setup's compiler: `ISCC`, or where its installer puts it. `ARKE_SKIP_SETUP` opts out of
+/// installer generation even when Inno Setup happens to be installed on the runner.
 fn iscc() -> Option<PathBuf> {
+    if std::env::var_os("ARKE_SKIP_SETUP").is_some() {
+        return None;
+    }
     if let Some(path) = std::env::var_os("ISCC") {
         return Some(PathBuf::from(path));
     }

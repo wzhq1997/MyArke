@@ -34,6 +34,8 @@ jobs:
       # Portable-only: Inno Setup is intentionally absent, so cargo xtask skips the installer.
       - name: build
         shell: bash
+        env:
+          ARKE_SKIP_SETUP: "1"
         run: |
           cargo xtask build stable --arch x64
           ls -l dist
