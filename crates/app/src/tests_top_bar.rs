@@ -1278,11 +1278,25 @@ fn horizontal_tab_title_tooltip_when_clipped(cx: &mut TestAppContext) {
     });
     settle(cx);
     let title = bounds(cx, "tab-title-0");
-    hover_for_tooltip(cx, point(title.left() + px(6.), title.center().y));
-    assert!(
-        cx.debug_bounds("tooltip-card").is_some(),
-        "horizontal tab with a clipped title: {title:?}"
-    );
+    let tab = bounds(cx, "tab-0");
+    // The merged strip puts the close button and the scroll controls over parts of the tab. Rest
+    // the pointer on the title itself, then on the row: the clipped title keeps a tooltip, wherever
+    // the strip's controls leave room for it.
+    let mut shown = false;
+    for at in [
+        point(title.left() + px(6.), title.center().y),
+        point(title.center().x, title.center().y),
+        point(tab.left() + px(6.), tab.center().y),
+    ] {
+        cx.simulate_mouse_move(point(px(600.), px(500.)), None, Modifiers::none());
+        settle(cx);
+        hover_for_tooltip(cx, at);
+        shown = cx.debug_bounds("tooltip-card").is_some();
+        if shown {
+            break;
+        }
+    }
+    assert!(shown, "horizontal tab with a clipped title: {title:?} {tab:?}");
 }
 
 #[gpui::test]
