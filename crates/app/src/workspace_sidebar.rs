@@ -5020,7 +5020,7 @@ impl Workspace {
                 cx.new(|_| dragged.clone())
             },
         );
-        let mut horizontal_tip = None;
+        let mut tab_tip = None;
         let row = if split {
             row.children(Self::tab_halves(
                 ix,
@@ -5046,11 +5046,9 @@ impl Workspace {
                 None => kind_icon(FileKind::Folder, theme::icon()),
             };
             let (title_element, tip) = Self::tab_title_probe(ix, title, title_size);
-            if horizontal {
-                // The merged strip's close button and scroll controls sit over the row, so the row
-                // itself hosts the tooltip; the title keeps the width probe and its selector.
-                horizontal_tip = Some(tip);
-            }
+            // The row hosts the tooltip: on the merged strip the close button and scroll controls
+            // sit over it, and the title keeps only the width probe and its selector.
+            tab_tip = Some(tip);
             row.gap(if horizontal {
                 theme::s_6()
             } else {
@@ -5089,7 +5087,7 @@ impl Workspace {
                     .child(close_button),
             )
         };
-        let row = if let Some(tip) = horizontal_tip {
+        let row = if let Some(tip) = tab_tip {
             row.tooltip(tip.builder())
         } else {
             row
