@@ -891,6 +891,109 @@ fn in_a_folders_menu_t_opens_the_terminal(cx: &mut TestAppContext) {
     assert!(shell.clipboard().is_none(), "T did not cut");
 }
 
+/// The icon buttons of the menu, each with the text it draws and the key beside its icon.
+fn icon_row(view: &Entity<Explorer>, cx: &mut VisualTestContext) -> Vec<(String, Option<char>)> {
+    view.update(cx, |v, _| {
+        v.context_menu
+            .as_ref()
+            .expect("the menu is open")
+            .icon_row_for_test()
+    })
+}
+
+/// Where the menu's window last drew `selector`, drawn afresh.
+fn drawn_in(
+    popup_cx: &mut VisualTestContext,
+    selector: &'static str,
+) -> Option<Bounds<gpui::Pixels>> {
+    popup_cx.update(|window, _| window.refresh());
+    popup_cx.run_until_parked();
+    popup_cx.debug_bounds(selector)
+}
+
+/// In Chinese the icon buttons' text is the label alone, never "剪下(T)", which crowds them. The
+/// key shows beside the top of the icon once the underlines do, with a gap, without moving the
+/// button, and works whether it is shown or not (#422).
+#[gpui::test]
+fn icon_buttons_show_their_key_beside_the_icon_only_with_the_underlines(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\m", vec![file("a.txt", 1)]);
+    let shell = Arc::new(FakeShell::default());
+    let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\m");
+    wait_until(cx, &view, "load", loaded(r"C:\m"));
+    rust_i18n::set_locale("zh-TW");
+    let labels: Vec<String> = ["menu.cut", "menu.copy", "menu.rename", "menu.delete"]
+        .iter()
+        .map(|key| t!(*key).to_string())
+        .collect();
+    let with = |keys: [Option<char>; 4]| -> Vec<(String, Option<char>)> {
+        labels.iter().cloned().zip(keys).collect()
+    };
+
+    // Opened with the mouse: the labels alone, and no key drawn.
+    right_click(&view, cx, Some(0));
+    assert_eq!(icon_row(&view, cx), with([None; 4]));
+    assert!(
+        icon_row(&view, cx)
+            .iter()
+            .all(|(text, _)| !text.contains('('))
+    );
+    let (popup, _) = level_popup(&view, cx, 0).expect("the menu has a window");
+    let mut popup_cx = VisualTestContext::from_window(popup, &cx.cx);
+    let cut = drawn_in(&mut popup_cx, "menu-action-Cut").expect("Cut drawn");
+    assert!(drawn_in(&mut popup_cx, "menu-action-key-Cut").is_none());
+
+    // A key pressed shows the underlines: the keys come beside the icons, the text stays the label
+    // and the button doesn't move or change size.
+    cx.simulate_keystrokes("z");
+    assert_eq!(
+        icon_row(&view, cx),
+        with([Some('T'), Some('C'), Some('M'), Some('D')])
+    );
+    let key = drawn_in(&mut popup_cx, "menu-action-key-Cut").expect("Cut's key drawn");
+    assert_eq!(drawn_in(&mut popup_cx, "menu-action-Cut"), Some(cut));
+    assert!(
+        key.is_contained_within(&cut),
+        "the key is in the button: {key:?} {cut:?}"
+    );
+    // The icon is centered at the button's top: the key starts past its right edge, with a gap,
+    // and sits by its upper half.
+    let icon = crate::theme::icon();
+    let icon_top = cut.top() + crate::theme::s_6();
+    assert!(
+        key.left() >= cut.center().x + icon / 2. + crate::theme::s_2(),
+        "the key is right of the icon: {key:?} {cut:?}"
+    );
+    assert!(
+        key.top() < icon_top + icon / 2.,
+        "the key is by the icon's top: {key:?} {cut:?}"
+    );
+    cx.simulate_keystrokes("escape");
+    assert!(view.update(cx, |v, _| v.context_menu.is_none()));
+
+    // The key works while it isn't shown: C copies at once.
+    right_click(&view, cx, Some(0));
+    assert_eq!(icon_row(&view, cx), with([None; 4]));
+    cx.simulate_keystrokes("c");
+    wait_shell_in(cx, "copied", || shell.clipboard().is_some_and(|c| !c.cut));
+    assert!(view.update(cx, |v, _| v.context_menu.is_none()));
+
+    // And while it is: opened from the keyboard, T cuts.
+    cx.update(|window, cx| {
+        view.update(cx, |v, cx| {
+            v.open_context_menu_by_keyboard_for_test(window, cx);
+        });
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        icon_row(&view, cx),
+        with([Some('T'), Some('C'), Some('M'), Some('D')])
+    );
+    cx.simulate_keystrokes("t");
+    wait_shell_in(cx, "cut", || shell.clipboard().is_some_and(|c| c.cut));
+    rust_i18n::set_locale("en");
+}
+
 /// How far the rows of menu level `level` are scrolled, how far they can be, and the box they
 /// scroll in (in that level's window).
 fn rows_scroll(
@@ -1204,4 +1307,55 @@ fn a_menu_that_fits_is_not_capped_and_does_not_scroll(cx: &mut TestAppContext) {
     assert_eq!((offset, max), (px(0.), px(0.)), "nothing to scroll");
     let (_, footer) = view.update(cx, |v, _| v.context_menu.as_ref().unwrap().rows_for_test(0));
     assert_row_in_view(rows, row_drawn(&view, cx, 0, footer - 1), "the last row");
+}
+
+/// A submenu opened by resting on its row closes when the pointer rests on the icon buttons
+/// below the rows, as it does on any other row without a submenu (#549).
+#[gpui::test]
+fn a_submenu_closes_when_the_pointer_rests_on_the_icon_row(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\m", vec![file("a.txt", 1)]);
+    let (view, cx) = setup(cx, fs, Arc::default(), r"C:\m");
+    wait_until(cx, &view, "load", loaded(r"C:\m"));
+    right_click(&view, cx, Some(0));
+    wait_until(cx, &view, "more options loaded", |v| {
+        v.context_menu.as_ref().is_some_and(|m| m.shell_state().0)
+    });
+    let more = format!("{} ›", t!("menu.more_options"));
+    let ix = menu_labels(&view, cx)
+        .unwrap()
+        .iter()
+        .position(|l| *l == more)
+        .expect("the menu has a 'more options' submenu row");
+    let (popup, _) = level_popup(&view, cx, 0).expect("placed");
+    let mut popup_cx = VisualTestContext::from_window(popup, &cx.cx);
+    let row = view
+        .update(cx, |v, _| {
+            v.context_menu
+                .as_ref()
+                .and_then(|m| m.submenu_row_for_test(0, ix))
+        })
+        .expect("the row is drawn")
+        .center();
+    popup_cx.simulate_mouse_move(row, None, Modifiers::none());
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(300));
+    cx.run_until_parked();
+    assert_eq!(cues_and_depth(&view, cx).map(|c| c.1), Some(1), "opens");
+
+    let button = popup_cx
+        .debug_bounds("menu-action-Cut")
+        .expect("Cut drawn")
+        .center();
+    popup_cx.simulate_mouse_move(button, None, Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(
+        cues_and_depth(&view, cx).map(|c| c.1),
+        Some(1),
+        "not before the delay"
+    );
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(300));
+    cx.run_until_parked();
+    assert_eq!(cues_and_depth(&view, cx).map(|c| c.1), Some(0), "closes");
 }
