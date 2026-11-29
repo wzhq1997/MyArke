@@ -4838,7 +4838,6 @@ impl Workspace {
         } else {
             theme::fs_14()
         };
-        let horizontal = Self::horizontal_tabs(cx);
         let group = SharedString::from(format!("tab-{ix}"));
         // Tabs showing Home, Settings or the Recycle Bin use that page's name.
         let titles: Vec<SharedString> = tab

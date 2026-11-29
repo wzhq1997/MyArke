@@ -3657,6 +3657,7 @@ fn session_restore_brings_back_several_home_tabs(cx: &mut TestAppContext) {
         fs,
         shell: Arc::new(FakeShell::default()),
         remotes: crate::remote_shell::test_remotes(),
+        places: crate::explorer::new_places_cache(),
     };
     let (ws, cx) = cx.add_window_view(move |window, cx| {
         Workspace::new(

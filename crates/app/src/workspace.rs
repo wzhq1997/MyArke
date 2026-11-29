@@ -3682,6 +3682,10 @@ impl Workspace {
 
     /// Horizontal tabs: the strip fills the top row like a browser, from the left edge of the
     /// panes up to the title bar's buttons on the far right.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "the merged top strip keeps its tabs, scroll and buttons in one render"
+    )]
     fn render_tab_strip(&self, _window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let tabs: Vec<AnyElement> = (0..self.tabs.len())
             .map(|ix| {
