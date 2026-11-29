@@ -31,8 +31,7 @@ jobs:
       - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
         with:
           tool: cargo-about
-      # Produces arke-<version>-setup.exe as well; remove this step for exe-only builds.
-      - uses: ./.github/actions/install-inno-setup # zizmor: ignore[self-repository] actionlint does not accept $/ yet; the checkout above is this commit
+      # Portable-only: Inno Setup is intentionally absent, so cargo xtask skips the installer.
       - name: build
         shell: bash
         run: |
