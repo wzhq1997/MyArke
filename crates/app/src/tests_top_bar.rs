@@ -1296,7 +1296,10 @@ fn horizontal_tab_title_tooltip_when_clipped(cx: &mut TestAppContext) {
             break;
         }
     }
-    assert!(shown, "horizontal tab with a clipped title: {title:?} {tab:?}");
+    assert!(
+        shown,
+        "horizontal tab with a clipped title: {title:?} {tab:?}"
+    );
 }
 
 #[gpui::test]
