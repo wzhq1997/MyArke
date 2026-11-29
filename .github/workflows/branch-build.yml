@@ -32,7 +32,7 @@ jobs:
         with:
           tool: cargo-about
       # Produces arke-<version>-setup.exe as well; remove this step for exe-only builds.
-      - uses: ./.github/actions/install-inno-setup
+      - uses: ./.github/actions/install-inno-setup # zizmor: ignore[self-repository] actionlint does not accept $/ yet; the checkout above is this commit
       - name: build
         shell: bash
         run: |
@@ -50,6 +50,9 @@ jobs:
         shell: bash
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BUILD_REF: ${{ github.ref_name }}
+          BUILD_SHA: ${{ github.sha }}
+          BUILD_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           work="$RUNNER_TEMP/builds"
@@ -61,8 +64,8 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git commit -q -m "build ${{ github.ref_name }} ${{ github.sha }}"
-          git remote add origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${{ github.repository }}.git"
+          git commit -q -m "build $BUILD_REF $BUILD_SHA"
+          git remote add origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${BUILD_REPO}.git"
           git push -q --force origin HEAD:builds
           echo "published to builds:"
           ls -lh
